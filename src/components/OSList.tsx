@@ -28,8 +28,10 @@ export default function OSList({ onBack, onEdit }: OSListProps) {
     try {
       const { data, error: err } = await supabase
         .from('ordens_servico')
-        .select('*')
-        .order('created_at', { ascending: false });
+        // Lista sem fotos e imagens de assinatura (pesadas)
+        .select('id, numero_os, tipo, cliente, contrato, regiao, gerador, horimetro, modelo, tecnico, data_abertura, data_conclusao, hora_inicio, hora_conclusao, responsavel, defeito, prioridade, componentes, outro_componente, causa_raiz, diagnostico, intervencoes, servico, medicoes, pecas, status_final, prazo, foto_descricao, observacoes, proxima_manutencao, sig_tecnico, sig_cargo, sig_cliente, sig_cliente_cargo, sig_data, sig_cliente_data, created_at')
+        .order('created_at', { ascending: false })
+        .limit(200);
       if (err) throw err;
       setOrdens((data ?? []) as OrdemServico[]);
     } catch (err) {
@@ -38,6 +40,22 @@ export default function OSList({ onBack, onEdit }: OSListProps) {
       setLoading(false);
     }
   }, []);
+
+  // Ao abrir uma OS, busca o registro completo (com fotos e assinaturas)
+  const [opening, setOpening] = useState(false);
+  const openOS = async (id: string) => {
+    setOpening(true);
+    setError(null);
+    try {
+      const { data, error: err } = await supabase.from('ordens_servico').select('*').eq('id', id).single();
+      if (err) throw err;
+      setSelected(data as OrdemServico);
+    } catch (err) {
+      setError(`Erro ao abrir: ${(err as Error).message}`);
+    } finally {
+      setOpening(false);
+    }
+  };
 
   useEffect(() => { fetchOrdens(); }, [fetchOrdens]);
 
@@ -369,7 +387,7 @@ export default function OSList({ onBack, onEdit }: OSListProps) {
                     >
                       {os.tipo}
                     </span>
-                    <AprovacaoBadge aprovado={!!os.sig_cliente_img} />
+                    <AprovacaoBadge aprovado={!!(os.sig_cliente_img || os.sig_cliente_data)} />
                   </div>
                   <div className="text-[13px] font-medium text-[#1A4A7A] mt-1.5">
                     Técnico Responsável: {os.tecnico}
@@ -385,7 +403,8 @@ export default function OSList({ onBack, onEdit }: OSListProps) {
                 </div>
                 <div className="flex gap-2 flex-shrink-0">
                   <button
-                    onClick={() => setSelected(os)}
+                    onClick={() => openOS(os.id)}
+                    disabled={opening}
                     className="p-2 text-[#1A4A7A] hover:bg-[#E8F0FA] rounded-lg transition-colors"
                     title="Visualizar"
                   >
