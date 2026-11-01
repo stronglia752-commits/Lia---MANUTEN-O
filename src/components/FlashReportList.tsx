@@ -1,4 +1,4 @@
- import { useState, useEffect, useCallback } from 'react';
+  import { useState, useEffect, useCallback } from 'react';
 import { Eye, Trash2, ArrowLeft, Search, FileText, Pencil, Printer } from 'lucide-react';
 import { supabase, type FlashReport } from '@/lib/supabase';
 
@@ -18,7 +18,12 @@ export default function FlashReportList({ onBack, onEdit }: FlashReportListProps
     setLoading(true);
     setError(null);
     try {
-      const { data, error: err } = await supabase.from('flash_reports').select('*').order('created_at', { ascending: false });
+      // Lista sem as fotos (foto1/2/3), que são pesadas e causavam "statement timeout"
+      const { data, error: err } = await supabase
+        .from('flash_reports')
+        .select('id, cliente, data, tecnico, hora_inicio, hora_final, horimetro, regiao, empresa, resp_info, cons_real, cons_pot, tipo_desvio, descricao, acoes, observacoes, resp_com, cargo, foto1_label, foto2_label, foto3_label, created_at')
+        .order('created_at', { ascending: false })
+        .limit(200);
       if (err) throw err;
       setReports((data ?? []) as FlashReport[]);
     } catch (err) {
@@ -27,6 +32,22 @@ export default function FlashReportList({ onBack, onEdit }: FlashReportListProps
       setLoading(false);
     }
   }, []);
+
+  // Ao abrir um relatório, busca o registro completo (com fotos)
+  const [opening, setOpening] = useState(false);
+  const openReport = async (id: string) => {
+    setOpening(true);
+    setError(null);
+    try {
+      const { data, error: err } = await supabase.from('flash_reports').select('*').eq('id', id).single();
+      if (err) throw err;
+      setSelected(data as FlashReport);
+    } catch (err) {
+      setError(`Erro ao abrir: ${(err as Error).message}`);
+    } finally {
+      setOpening(false);
+    }
+  };
 
   useEffect(() => { fetchReports(); }, [fetchReports]);
 
@@ -154,7 +175,7 @@ export default function FlashReportList({ onBack, onEdit }: FlashReportListProps
                   </div>
                 </div>
                 <div className="flex gap-2 flex-shrink-0">
-                  <button onClick={() => setSelected(r)} className="p-2 text-[#1A4A7A] hover:bg-[#E8F0FA] rounded-lg transition-colors" title="Visualizar">
+                  <button onClick={() => openReport(r.id)} disabled={opening} className="p-2 text-[#1A4A7A] hover:bg-[#E8F0FA] rounded-lg transition-colors" title="Visualizar">
                     <Eye size={18} />
                   </button>
                   <button onClick={() => handleDelete(r.id)} className="p-2 text-red-500 hover:bg-red-50 rounded-lg transition-colors" title="Excluir">
