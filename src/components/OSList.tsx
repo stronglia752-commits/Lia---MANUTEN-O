@@ -1,14 +1,17 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Eye, Trash2, ArrowLeft, Search, FileText, ShieldCheck, Clock, Pencil } from 'lucide-react';
 import { supabase, type OrdemServico } from '@/lib/supabase';
+import type { Perfil } from '@/lib/supabase';
+import ConfirmarExclusao, { podeExcluir } from './ConfirmarExclusao';
 import SignaturePad from './SignaturePad';
 
 interface OSListProps {
   onBack: () => void;
   onEdit: (os: OrdemServico) => void;
+  perfil: Perfil;
 }
 
-export default function OSList({ onBack, onEdit }: OSListProps) {
+export default function OSList({ onBack, onEdit, perfil }: OSListProps) {
   const [ordens, setOrdens] = useState<OrdemServico[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -29,7 +32,7 @@ export default function OSList({ onBack, onEdit }: OSListProps) {
       const { data, error: err } = await supabase
         .from('ordens_servico')
         // Lista sem fotos e imagens de assinatura (pesadas)
-        .select('id, numero_os, tipo, cliente, contrato, regiao, gerador, horimetro, modelo, tecnico, data_abertura, data_conclusao, hora_inicio, hora_conclusao, responsavel, defeito, prioridade, componentes, outro_componente, causa_raiz, diagnostico, intervencoes, servico, medicoes, pecas, status_final, prazo, foto_descricao, observacoes, proxima_manutencao, sig_tecnico, sig_cargo, sig_cliente, sig_cliente_cargo, sig_data, sig_cliente_data, created_at')
+        .select('id, numero_os, tipo, cliente, contrato, regiao, gerador, horimetro, modelo, tecnico, data_abertura, data_conclusao, hora_inicio, hora_conclusao, responsavel, defeito, prioridade, componentes, outro_componente, causa_raiz, diagnostico, intervencoes, servico, medicoes, pecas, status_final, prazo, foto_descricao, observacoes, proxima_manutencao, sig_tecnico, sig_cargo, sig_cliente, sig_cliente_cargo, sig_data, sig_cliente_data, created_at, created_by')
         .order('created_at', { ascending: false })
         .limit(200);
       if (err) throw err;
@@ -68,17 +71,24 @@ export default function OSList({ onBack, onEdit }: OSListProps) {
     }
   }, [selected]);
 
-  const handleDelete = async (id: string) => {
-    if (!confirm('Tem certeza que deseja excluir esta OS?')) return;
-    try {
-      const { error: err } = await supabase.from('ordens_servico').delete().eq('id', id);
-      if (err) throw err;
-      setOrdens((prev) => prev.filter((o) => o.id !== id));
-      if (selected?.id === id) setSelected(null);
-    } catch (err) {
-      setError(`Erro ao excluir: ${(err as Error).message}`);
-    }
+  // Exclusão: abre a janela de confirmação (admin digita a senha)
+  const [excluindo, setExcluindo] = useState<{ id: string; descricao: string } | null>(null);
+  const handleDelete = (id: string, descricao: string) => setExcluindo({ id, descricao });
+  const aposExcluir = (id: string) => {
+    setOrdens((prev) => prev.filter((x) => x.id !== id));
+    if (selected?.id === id) setSelected(null);
+    setExcluindo(null);
   };
+  const modalExclusao = excluindo && (
+    <ConfirmarExclusao
+      perfil={perfil}
+      tabela="ordens_servico"
+      id={excluindo.id}
+      descricao={excluindo.descricao}
+      onCancel={() => setExcluindo(null)}
+      onDeleted={aposExcluir}
+    />
+  );
 
   const handleAprovar = async () => {
     if (!selected) return;
@@ -253,6 +263,8 @@ export default function OSList({ onBack, onEdit }: OSListProps) {
                     </div>
                   )}
                 </div>
+              ) : perfil.papel === 'visitante' ? (
+                <div className="text-[13px] text-[#8FA3B8] italic">Aguardando aprovação do Gerente Operacional.</div>
               ) : (
                 <div className="bg-[#F7F9FC] border border-[#D8E4F0] rounded-lg p-4">
                   <div className="mb-3.5">
@@ -307,7 +319,7 @@ export default function OSList({ onBack, onEdit }: OSListProps) {
             <div className="text-[12px] text-[#8FA3B8] italic w-full text-center mb-1">
               Esta OS já foi aprovada pelo Gerente Operacional e não pode mais ser editada.
             </div>
-          ) : (
+          ) : perfil.papel === 'visitante' ? null : (
             <button
               onClick={() => onEdit(selected)}
               className="px-6 py-3 bg-white text-[#1A4A7A] border border-[#1A4A7A] rounded-lg text-[14px] font-medium hover:bg-[#E8F0FA] transition-colors inline-flex items-center gap-2"
@@ -323,27 +335,33 @@ export default function OSList({ onBack, onEdit }: OSListProps) {
             <FileText size={16} />
             Gerar PDF
           </button>
-          <button
-            onClick={() => handleDelete(selected.id)}
-            className="px-6 py-3 bg-white text-red-500 border border-red-200 rounded-lg text-[14px] font-medium hover:bg-red-50 transition-colors inline-flex items-center gap-2"
-          >
-            <Trash2 size={16} />
-            Excluir
-          </button>
+          {podeExcluir(perfil, selected.created_by) && (
+            <button
+              onClick={() => handleDelete(selected.id, `a ${selected.numero_os}`)}
+              className="px-6 py-3 bg-white text-red-500 border border-red-200 rounded-lg text-[14px] font-medium hover:bg-red-50 transition-colors inline-flex items-center gap-2"
+            >
+              <Trash2 size={16} />
+              Excluir
+            </button>
+          )}
         </div>
+        {modalExclusao}
       </div>
     );
   }
 
   return (
     <div className="max-w-[760px] mx-auto px-4 pb-16">
-      <button
-        onClick={onBack}
-        className="flex items-center gap-2 text-[#1A4A7A] hover:text-[#2D6FAA] mb-4 text-[14px] font-medium"
-      >
-        <ArrowLeft size={18} />
-        Voltar para formulário
-      </button>
+      {modalExclusao}
+      {perfil.papel !== 'visitante' && (
+        <button
+          onClick={onBack}
+          className="flex items-center gap-2 text-[#1A4A7A] hover:text-[#2D6FAA] mb-4 text-[14px] font-medium"
+        >
+          <ArrowLeft size={18} />
+          Voltar para formulário
+        </button>
+      )}
 
       <div className="relative mb-4">
         <Search size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#8FA3B8]" />
@@ -410,13 +428,15 @@ export default function OSList({ onBack, onEdit }: OSListProps) {
                   >
                     <Eye size={18} />
                   </button>
-                  <button
-                    onClick={() => handleDelete(os.id)}
-                    className="p-2 text-red-500 hover:bg-red-50 rounded-lg transition-colors"
-                    title="Excluir"
-                  >
-                    <Trash2 size={18} />
-                  </button>
+                  {podeExcluir(perfil, os.created_by) && (
+                    <button
+                      onClick={() => handleDelete(os.id, `a ${os.numero_os}`)}
+                      className="p-2 text-red-500 hover:bg-red-50 rounded-lg transition-colors"
+                      title="Excluir"
+                    >
+                      <Trash2 size={18} />
+                    </button>
+                  )}
                 </div>
               </div>
             </div>

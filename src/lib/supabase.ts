@@ -66,9 +66,10 @@ export interface OrdemServico {
   sig_tecnico_img: string | null;
   sig_cliente_img: string | null;
   created_at: string;
+  created_by?: string | null;
 }
 
-export type OrdemServicoInsert = Omit<OrdemServico, 'id' | 'numero_os' | 'created_at' | 'sig_cliente' | 'sig_cliente_cargo' | 'sig_cliente_data' | 'sig_cliente_img'> & {
+export type OrdemServicoInsert = Omit<OrdemServico, 'id' | 'numero_os' | 'created_at' | 'created_by' | 'sig_cliente' | 'sig_cliente_cargo' | 'sig_cliente_data' | 'sig_cliente_img'> & {
   numero_os?: string;
   sig_cliente?: string | null;
   sig_cliente_cargo?: string | null;
@@ -102,7 +103,23 @@ export interface FlashReport {
   foto2: string[] | null;
   foto3: string[] | null;
   created_at: string;
+  created_by?: string | null;
 }
 
-export type FlashReportInsert = Omit<FlashReport, 'id' | 'created_at'>;
+export type FlashReportInsert = Omit<FlashReport, 'id' | 'created_at' | 'created_by'>;
 
+
+// ---- Login ----
+// Os usuários entram com "usuário + senha". Por baixo, o Supabase usa um e-mail interno.
+export const DOMINIO_LOGIN = 'lia.app';
+export const usuarioParaEmail = (usuario: string) =>
+  `${usuario.trim().toLowerCase().replace(/\s+/g, '')}@${DOMINIO_LOGIN}`;
+
+export interface Perfil {
+  id: string;
+  usuario: string;
+  nome: string;
+  papel: 'admin' | 'tecnico' | 'visitante';
+}
+
+export type TabelaRegistro = 'flash_reports' | 'ordens_servico';

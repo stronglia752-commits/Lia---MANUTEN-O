@@ -1,13 +1,16 @@
-  import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Eye, Trash2, ArrowLeft, Search, FileText, Pencil, Printer } from 'lucide-react';
 import { supabase, type FlashReport } from '@/lib/supabase';
+import type { Perfil } from '@/lib/supabase';
+import ConfirmarExclusao, { podeExcluir } from './ConfirmarExclusao';
 
 interface FlashReportListProps {
   onBack: () => void;
   onEdit: (r: FlashReport) => void;
+  perfil: Perfil;
 }
 
-export default function FlashReportList({ onBack, onEdit }: FlashReportListProps) {
+export default function FlashReportList({ onBack, onEdit, perfil }: FlashReportListProps) {
   const [reports, setReports] = useState<FlashReport[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -21,7 +24,7 @@ export default function FlashReportList({ onBack, onEdit }: FlashReportListProps
       // Lista sem as fotos (foto1/2/3), que são pesadas e causavam "statement timeout"
       const { data, error: err } = await supabase
         .from('flash_reports')
-        .select('id, cliente, data, tecnico, hora_inicio, hora_final, horimetro, regiao, empresa, resp_info, cons_real, cons_pot, tipo_desvio, descricao, acoes, observacoes, resp_com, cargo, foto1_label, foto2_label, foto3_label, created_at')
+        .select('id, cliente, data, tecnico, hora_inicio, hora_final, horimetro, regiao, empresa, resp_info, cons_real, cons_pot, tipo_desvio, descricao, acoes, observacoes, resp_com, cargo, foto1_label, foto2_label, foto3_label, created_at, created_by')
         .order('created_at', { ascending: false })
         .limit(200);
       if (err) throw err;
@@ -51,17 +54,24 @@ export default function FlashReportList({ onBack, onEdit }: FlashReportListProps
 
   useEffect(() => { fetchReports(); }, [fetchReports]);
 
-  const handleDelete = async (id: string) => {
-    if (!confirm('Tem certeza que deseja excluir este Flash Report?')) return;
-    try {
-      const { error: err } = await supabase.from('flash_reports').delete().eq('id', id);
-      if (err) throw err;
-      setReports((prev) => prev.filter((r) => r.id !== id));
-      if (selected?.id === id) setSelected(null);
-    } catch (err) {
-      setError(`Erro ao excluir: ${(err as Error).message}`);
-    }
+  // Exclusão: abre a janela de confirmação (admin digita a senha)
+  const [excluindo, setExcluindo] = useState<{ id: string; descricao: string } | null>(null);
+  const handleDelete = (id: string, descricao: string) => setExcluindo({ id, descricao });
+  const aposExcluir = (id: string) => {
+    setReports((prev) => prev.filter((x) => x.id !== id));
+    if (selected?.id === id) setSelected(null);
+    setExcluindo(null);
   };
+  const modalExclusao = excluindo && (
+    <ConfirmarExclusao
+      perfil={perfil}
+      tabela="flash_reports"
+      id={excluindo.id}
+      descricao={excluindo.descricao}
+      onCancel={() => setExcluindo(null)}
+      onDeleted={aposExcluir}
+    />
+  );
 
   const filtered = reports.filter((r) => {
     const q = search.toLowerCase();
@@ -122,25 +132,33 @@ export default function FlashReportList({ onBack, onEdit }: FlashReportListProps
         </div>
 
         <div className="flex gap-3 justify-center flex-wrap">
-          <button onClick={() => onEdit(selected)} className="px-6 py-3 bg-white text-[#1A4A7A] border border-[#1A4A7A] rounded-lg text-[14px] font-medium hover:bg-[#E8F0FA] transition-colors inline-flex items-center gap-2">
-            <Pencil size={16} />Editar
-          </button>
+          {perfil.papel !== 'visitante' && (
+            <button onClick={() => onEdit(selected)} className="px-6 py-3 bg-white text-[#1A4A7A] border border-[#1A4A7A] rounded-lg text-[14px] font-medium hover:bg-[#E8F0FA] transition-colors inline-flex items-center gap-2">
+              <Pencil size={16} />Editar
+            </button>
+          )}
           <button onClick={() => window.print()} className="px-6 py-3 bg-[#0F2942] text-white rounded-lg text-[14px] font-medium hover:bg-[#1A4A7A] transition-colors inline-flex items-center gap-2">
             <Printer size={16} />Gerar PDF
           </button>
-          <button onClick={() => handleDelete(selected.id)} className="px-6 py-3 bg-white text-red-500 border border-red-200 rounded-lg text-[14px] font-medium hover:bg-red-50 transition-colors inline-flex items-center gap-2">
-            <Trash2 size={16} />Excluir
-          </button>
+          {podeExcluir(perfil, selected.created_by) && (
+            <button onClick={() => handleDelete(selected.id, 'este Flash Report')} className="px-6 py-3 bg-white text-red-500 border border-red-200 rounded-lg text-[14px] font-medium hover:bg-red-50 transition-colors inline-flex items-center gap-2">
+              <Trash2 size={16} />Excluir
+            </button>
+          )}
         </div>
+        {modalExclusao}
       </div>
     );
   }
 
   return (
     <div className="max-w-[760px] mx-auto px-4 pb-16">
-      <button onClick={onBack} className="flex items-center gap-2 text-[#1A4A7A] hover:text-[#2D6FAA] mb-4 text-[14px] font-medium">
-        <ArrowLeft size={18} />Voltar para formulário
-      </button>
+      {modalExclusao}
+      {perfil.papel !== 'visitante' && (
+        <button onClick={onBack} className="flex items-center gap-2 text-[#1A4A7A] hover:text-[#2D6FAA] mb-4 text-[14px] font-medium">
+          <ArrowLeft size={18} />Voltar para formulário
+        </button>
+      )}
 
       <div className="relative mb-4">
         <Search size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#8FA3B8]" />
@@ -178,9 +196,11 @@ export default function FlashReportList({ onBack, onEdit }: FlashReportListProps
                   <button onClick={() => openReport(r.id)} disabled={opening} className="p-2 text-[#1A4A7A] hover:bg-[#E8F0FA] rounded-lg transition-colors" title="Visualizar">
                     <Eye size={18} />
                   </button>
-                  <button onClick={() => handleDelete(r.id)} className="p-2 text-red-500 hover:bg-red-50 rounded-lg transition-colors" title="Excluir">
-                    <Trash2 size={18} />
-                  </button>
+                  {podeExcluir(perfil, r.created_by) && (
+                    <button onClick={() => handleDelete(r.id, 'este Flash Report')} className="p-2 text-red-500 hover:bg-red-50 rounded-lg transition-colors" title="Excluir">
+                      <Trash2 size={18} />
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
