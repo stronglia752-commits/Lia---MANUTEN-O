@@ -16,7 +16,7 @@ interface FlashReportFormProps {
 
 function blankForm(today: string) {
   return {
-    data: today, tecnico: '', horaInicio: '', horaFinal: '', horimetro: '',
+    data: today, tecnico: '', horaInicio: '', horaFinal: '', horimetro: '', gerador: '',
     regiao: '', empresa: 'LIA', respInfo: 'Próprio',
     consReal: '', consPot: '', tipoDesvio: '', descricao: '',
     acoes: '', observacoes: '', respCom: RESP_COM_PADRAO, cargo: 'Gerente Operacional',
@@ -27,7 +27,7 @@ function blankForm(today: string) {
 function formFromReport(r: FlashReport) {
   return {
     data: r.data, tecnico: r.tecnico,
-    horaInicio: r.hora_inicio ?? '', horaFinal: r.hora_final ?? '', horimetro: r.horimetro ?? '',
+    horaInicio: r.hora_inicio ?? '', horaFinal: r.hora_final ?? '', horimetro: r.horimetro ?? '', gerador: r.gerador ?? '',
     regiao: r.regiao, empresa: r.empresa, respInfo: r.resp_info,
     consReal: r.cons_real ?? '', consPot: r.cons_pot ?? '', tipoDesvio: r.tipo_desvio ?? '',
     descricao: r.descricao, acoes: r.acoes ?? '', observacoes: r.observacoes ?? '',
@@ -114,6 +114,7 @@ export default function FlashReportForm({ onSaved, editingReport, onCancelEdit }
     const e: Record<string, string> = {};
     if (!form.tecnico) e.tecnico = 'Técnico é obrigatório';
     if (!form.regiao) e.regiao = 'Região é obrigatória';
+    if (!form.gerador) e.gerador = 'Gerador é obrigatório';
     if (!form.horimetro) e.horimetro = 'Horímetro Atual é obrigatório';
     if (!form.consReal) e.consReal = 'Consequência Real é obrigatória';
     if (!form.consPot) e.consPot = 'Consequência Potencial é obrigatória';
@@ -139,6 +140,7 @@ export default function FlashReportForm({ onSaved, editingReport, onCancelEdit }
         hora_inicio: form.horaInicio || null,
         hora_final: form.horaFinal || null,
         horimetro: form.horimetro,
+        gerador: form.gerador,
         regiao: form.regiao,
         empresa: form.empresa,
         resp_info: form.respInfo,
@@ -223,6 +225,11 @@ export default function FlashReportForm({ onSaved, editingReport, onCancelEdit }
             </select>
           </Field>
           <Field label="Empresa"><input className={fieldClass('empresa')} value={form.empresa} onChange={(e) => update('empresa', e.target.value)} /></Field>
+        </div>
+        <div className="mt-3.5">
+          <Field label="Gerador *" error={errors.gerador}>
+            <input className={fieldClass('gerador')} value={form.gerador} onChange={(e) => update('gerador', e.target.value)} placeholder="ex: G26, GMG34" />
+          </Field>
         </div>
         <div className="mt-3.5">
           <label className="text-[11.5px] font-medium text-[#5A6B80]">Responsável em Informar o Ocorrido</label>

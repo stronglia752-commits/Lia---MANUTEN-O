@@ -85,6 +85,7 @@ export interface FlashReport {
   hora_inicio: string | null;
   hora_final: string | null;
   horimetro: string | null;
+  gerador: string | null;
   regiao: string;
   empresa: string;
   resp_info: string;

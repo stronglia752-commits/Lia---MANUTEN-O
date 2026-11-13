@@ -24,7 +24,7 @@ export default function FlashReportList({ onBack, onEdit, perfil }: FlashReportL
       // Lista sem as fotos (foto1/2/3), que são pesadas e causavam "statement timeout"
       const { data, error: err } = await supabase
         .from('flash_reports')
-        .select('id, cliente, data, tecnico, hora_inicio, hora_final, horimetro, regiao, empresa, resp_info, cons_real, cons_pot, tipo_desvio, descricao, acoes, observacoes, resp_com, cargo, foto1_label, foto2_label, foto3_label, created_at, created_by')
+        .select('id, cliente, data, tecnico, hora_inicio, hora_final, horimetro, gerador, regiao, empresa, resp_info, cons_real, cons_pot, tipo_desvio, descricao, acoes, observacoes, resp_com, cargo, foto1_label, foto2_label, foto3_label, created_at, created_by')
         .order('created_at', { ascending: false })
         .limit(200);
       if (err) throw err;
@@ -108,6 +108,7 @@ export default function FlashReportList({ onBack, onEdit, perfil }: FlashReportL
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <DetailRow label="Hora Início" value={selected.hora_inicio} />
               <DetailRow label="Hora Final" value={selected.hora_final} />
+              <DetailRow label="Gerador" value={selected.gerador} />
               <DetailRow label="Horímetro Atual" value={selected.horimetro} />
             </div>
             <DetailRow label="Consequência Real" value={selected.cons_real} />
