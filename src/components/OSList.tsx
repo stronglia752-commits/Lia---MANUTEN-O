@@ -10,6 +10,21 @@ const aprovada = (o: OrdemServico) => !!(o.sig_cliente_img || o.sig_cliente_data
 const semFiltro = { aprovacao: '', regiao: '', status: '', de: '', ate: '' };
 const campoFiltro = 'border border-[#D8E4F0] rounded-lg px-2.5 py-2 text-[13px] bg-white outline-none focus:border-[#2D6FAA] w-full';
 
+// Só o que o técnico preencheu, uma linha por item
+const textoMedicoes = (m: OrdemServico['medicoes'] | null) => ([
+  ['Tensão (V)', [['A', m?.va], ['B', m?.vb], ['C', m?.vc]]],
+  ['Corrente (A)', [['A', m?.ca], ['B', m?.cb], ['C', m?.cc]]],
+  ['Frequência (Hz)', [['', m?.freq]]],
+  ['Fator de potência', [['', m?.fp]]],
+] as [string, [string, string | undefined][]][])
+  .map(([nome, valores]) => [nome, valores.filter(([, v]) => v?.trim()).map(([fase, v]) => (fase ? `fase ${fase} ${v}` : v)).join(' · ')])
+  .filter(([, v]) => v).map(([nome, v]) => `${nome}: ${v}`).join('\n');
+
+const textoPecas = (p: OrdemServico['pecas'] | null) => [
+  [p?.p1d, p?.p1c, p?.p1q], [p?.p2d, p?.p2c, p?.p2q], [p?.p3d, p?.p3c, p?.p3q],
+].map(([desc, cod, qtd]) => [desc?.trim(), cod?.trim() && `Cód.: ${cod.trim()}`, qtd?.trim() && `Qtd.: ${qtd.trim()}`].filter(Boolean).join(' · '))
+  .concat(p?.extra?.trim() ?? '').filter(Boolean).join('\n');
+
 interface OSListProps {
   onBack: () => void;
   onEdit: (os: OrdemServico) => void;
@@ -227,11 +242,14 @@ export default function OSList({ onBack, onEdit, perfil }: OSListProps) {
             <DetailRow label="Diagnóstico" value={selected.diagnostico} />
             <DetailRow label="Intervenções" value={selected.intervencoes} />
             <DetailRow label="Serviço" value={selected.servico} />
+            <DetailRow label="Medições elétricas" value={textoMedicoes(selected.medicoes)} />
+            <DetailRow label="Peças / materiais utilizados" value={textoPecas(selected.pecas)} />
             <DetailRow label="Status final" value={selected.status_final} />
             <DetailRow label="Prazo" value={selected.prazo} />
             <DetailRow label="Observações" value={selected.observacoes} />
             <DetailRow label="Próxima manutenção" value={selected.proxima_manutencao} />
 
+            <DetailRow label="Descrição das fotos" value={selected.foto_descricao} />
             {(selected.fotos ?? []).length > 0 && (
               <div>
                 <div className="text-[11.5px] font-medium text-[#5A6B80] mb-2">Fotos</div>
@@ -275,7 +293,7 @@ export default function OSList({ onBack, onEdit, perfil }: OSListProps) {
                     </div>
                   )}
                 </div>
-              ) : perfil.papel === 'visitante' ? (
+              ) : perfil.papel !== 'admin' ? (
                 <div className="text-[13px] text-[#8FA3B8] italic">Aguardando aprovação do Gerente Operacional.</div>
               ) : (
                 <div className="bg-[#F7F9FC] border border-[#D8E4F0] rounded-lg p-4">
@@ -503,7 +521,7 @@ function DetailRow({ label, value }: { label: string; value: string | null | und
   return (
     <div>
       <div className="text-[11.5px] font-medium text-[#5A6B80]">{label}</div>
-      <div className="text-[13px] text-[#1A2535] mt-0.5">{value}</div>
+      <div className="text-[13px] text-[#1A2535] mt-0.5 whitespace-pre-line">{value}</div>
     </div>
   );
 }
