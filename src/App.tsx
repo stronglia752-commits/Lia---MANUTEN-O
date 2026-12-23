@@ -209,6 +209,8 @@ function App() {
         {modulo === 'os' ? (
           view === 'form' ? (
             <OSForm
+              key={editingOS?.id ?? 'nova'}
+              userId={perfil.id}
               onSaved={handleSaved}
               editingOS={editingOS}
               onCancelEdit={() => { setEditingOS(null); setView('list'); }}
@@ -218,6 +220,8 @@ function App() {
           )
         ) : view === 'form' ? (
           <FlashReportForm
+            key={editingFlash?.id ?? 'novo'}
+            userId={perfil.id}
             onSaved={handleSaved}
             editingReport={editingFlash}
             onCancelEdit={() => { setEditingFlash(null); setView('list'); }}

@@ -2,8 +2,13 @@ import { useState, useEffect, useCallback } from 'react';
 import { Eye, Trash2, ArrowLeft, Search, FileText, ShieldCheck, Clock, Pencil } from 'lucide-react';
 import { supabase, type OrdemServico } from '@/lib/supabase';
 import type { Perfil } from '@/lib/supabase';
+import Galeria from './Galeria';
 import ConfirmarExclusao, { podeExcluir } from './ConfirmarExclusao';
 import SignaturePad from './SignaturePad';
+
+const aprovada = (o: OrdemServico) => !!(o.sig_cliente_img || o.sig_cliente_data);
+const semFiltro = { aprovacao: '', regiao: '', status: '', de: '', ate: '' };
+const campoFiltro = 'border border-[#D8E4F0] rounded-lg px-2.5 py-2 text-[13px] bg-white outline-none focus:border-[#2D6FAA] w-full';
 
 interface OSListProps {
   onBack: () => void;
@@ -34,7 +39,7 @@ export default function OSList({ onBack, onEdit, perfil }: OSListProps) {
         // Lista sem fotos e imagens de assinatura (pesadas)
         .select('id, numero_os, tipo, cliente, contrato, regiao, gerador, horimetro, modelo, tecnico, data_abertura, data_conclusao, hora_inicio, hora_conclusao, responsavel, defeito, prioridade, componentes, outro_componente, causa_raiz, diagnostico, intervencoes, servico, medicoes, pecas, status_final, prazo, foto_descricao, observacoes, proxima_manutencao, sig_tecnico, sig_cargo, sig_cliente, sig_cliente_cargo, sig_data, sig_cliente_data, created_at, created_by')
         .order('created_at', { ascending: false })
-        .limit(200);
+        .limit(1000);
       if (err) throw err;
       setOrdens((data ?? []) as OrdemServico[]);
     } catch (err) {
@@ -131,7 +136,18 @@ export default function OSList({ onBack, onEdit, perfil }: OSListProps) {
     }
   };
 
+  const [filtro, setFiltro] = useState(semFiltro);
+  const filtrar = (campo: keyof typeof semFiltro, valor: string) => setFiltro((f) => ({ ...f, [campo]: valor }));
+  const filtrando = Object.values(filtro).some(Boolean);
+  const pendentes = ordens.filter((o) => !aprovada(o)).length;
+  const opcoes = (campo: 'regiao' | 'status_final') => [...new Set(ordens.map((o) => o[campo]))].filter(Boolean).sort();
+
   const filtered = ordens.filter((o) => {
+    if (filtro.aprovacao && aprovada(o) !== (filtro.aprovacao === 'aprovadas')) return false;
+    if (filtro.regiao && o.regiao !== filtro.regiao) return false;
+    if (filtro.status && o.status_final !== filtro.status) return false;
+    if (filtro.de && o.data_abertura < filtro.de) return false;
+    if (filtro.ate && o.data_abertura > filtro.ate) return false;
     const q = search.toLowerCase();
     return (
       o.numero_os?.toLowerCase().includes(q) ||
@@ -219,11 +235,7 @@ export default function OSList({ onBack, onEdit, perfil }: OSListProps) {
             {(selected.fotos ?? []).length > 0 && (
               <div>
                 <div className="text-[11.5px] font-medium text-[#5A6B80] mb-2">Fotos</div>
-                <div className="flex flex-wrap gap-2">
-                  {selected.fotos.map((foto, i) => (
-                    <img key={i} src={foto} alt={`Foto ${i + 1}`} className="w-24 h-24 object-cover rounded-lg border border-[#D8E4F0]" />
-                  ))}
-                </div>
+                <Galeria fotos={selected.fotos} />
               </div>
             )}
 
@@ -374,6 +386,45 @@ export default function OSList({ onBack, onEdit, perfil }: OSListProps) {
         />
       </div>
 
+      <div className="flex flex-wrap gap-2 mb-3">
+        {([['', 'Todas', ordens.length], ['pendentes', 'Aguardando aprovação', pendentes], ['aprovadas', 'Aprovadas', ordens.length - pendentes]] as const).map(([v, nome, n]) => (
+          <button
+            key={v}
+            onClick={() => filtrar('aprovacao', v)}
+            aria-pressed={filtro.aprovacao === v}
+            className={`px-3 py-2 rounded-full text-[12px] font-medium border transition-all ${
+              filtro.aprovacao === v ? 'bg-[#1A4A7A] text-white border-[#1A4A7A]' : 'bg-white text-[#5A6B80] border-[#D8E4F0] hover:border-[#2D6FAA]'
+            }`}
+          >
+            {nome} ({n})
+          </button>
+        ))}
+      </div>
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-2">
+        <label className="text-[11px] text-[#5A6B80]">Usina
+          <select className={campoFiltro} value={filtro.regiao} onChange={(e) => filtrar('regiao', e.target.value)}>
+            <option value="">Todas</option>
+            {opcoes('regiao').map((r) => <option key={r}>{r}</option>)}
+          </select>
+        </label>
+        <label className="text-[11px] text-[#5A6B80]">Status
+          <select className={campoFiltro} value={filtro.status} onChange={(e) => filtrar('status', e.target.value)}>
+            <option value="">Todos</option>
+            {opcoes('status_final').map((s) => <option key={s}>{s}</option>)}
+          </select>
+        </label>
+        <label className="text-[11px] text-[#5A6B80]">Abertas de
+          <input type="date" className={campoFiltro} value={filtro.de} onChange={(e) => filtrar('de', e.target.value)} />
+        </label>
+        <label className="text-[11px] text-[#5A6B80]">até
+          <input type="date" className={campoFiltro} value={filtro.ate} onChange={(e) => filtrar('ate', e.target.value)} />
+        </label>
+      </div>
+      <div className="flex items-center justify-between text-[12px] text-[#5A6B80] mb-4 min-h-[20px]">
+        <span>{!loading && `${filtered.length} OS`}</span>
+        {filtrando && <button onClick={() => setFiltro(semFiltro)} className="text-[#1A4A7A] font-medium underline">Limpar filtros</button>}
+      </div>
+
       {error && (
         <div className="p-3 rounded-lg text-[13px] bg-red-50 text-red-700 border border-red-200 mb-4">{error}</div>
       )}
@@ -405,7 +456,7 @@ export default function OSList({ onBack, onEdit, perfil }: OSListProps) {
                     >
                       {os.tipo}
                     </span>
-                    <AprovacaoBadge aprovado={!!(os.sig_cliente_img || os.sig_cliente_data)} />
+                    <AprovacaoBadge aprovado={aprovada(os)} />
                   </div>
                   <div className="text-[13px] font-medium text-[#1A4A7A] mt-1.5">
                     Técnico Responsável: {os.tecnico}

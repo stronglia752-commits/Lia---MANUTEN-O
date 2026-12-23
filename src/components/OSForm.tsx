@@ -1,10 +1,13 @@
-import { useState, useRef, useCallback, useEffect } from 'react';
+import { useState, useRef, useCallback, useMemo } from 'react';
 import {
   Layers, Calendar, AlertCircle, Wrench, Activity, Package,
   CheckCircle, Camera, FileText, PenLine, Printer, Trash2, Save,
   Upload, X,
 } from 'lucide-react';
+import Galeria from './Galeria';
 import SignaturePad from './SignaturePad';
+import { apagarFotos, comprimirFoto, subirFotos } from '@/lib/fotos';
+import { useRascunho } from '@/lib/rascunho';
 import { supabase, type OrdemServicoInsert, type OrdemServico } from '@/lib/supabase';
 
 const REGIOES = ['Autazes', 'Borba', 'Humaitá', 'São Gabriel da Cachoeira', 'Nova Olinda'];
@@ -19,6 +22,7 @@ const STATUS_OPTIONS = [
 ];
 
 interface OSFormProps {
+  userId: string;
   onSaved: () => void;
   editingOS?: OrdemServico | null;
   onCancelEdit?: () => void;
@@ -89,7 +93,7 @@ function formFromOS(os: OrdemServico) {
   };
 }
 
-export default function OSForm({ onSaved, editingOS, onCancelEdit }: OSFormProps) {
+export default function OSForm({ userId, onSaved, editingOS, onCancelEdit }: OSFormProps) {
   const today = new Date().toISOString().split('T')[0];
   const isEditing = !!editingOS;
 
@@ -99,20 +103,16 @@ export default function OSForm({ onSaved, editingOS, onCancelEdit }: OSFormProps
   const [fotos, setFotos] = useState<string[]>(editingOS?.fotos ?? []);
   const [sigTecnicoImg, setSigTecnicoImg] = useState<string | null>(editingOS?.sig_tecnico_img ?? null);
 
-  useEffect(() => {
-    if (editingOS) {
-      setForm(formFromOS(editingOS));
-      setComponentes(editingOS.componentes ?? []);
-      setFotos(editingOS.fotos ?? []);
-      setSigTecnicoImg(editingOS.sig_tecnico_img ?? null);
-    } else {
-      setForm(blankForm(today));
-      setComponentes([]);
-      setFotos([]);
-      setSigTecnicoImg(null);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editingOS?.id]);
+  // Muda para redesenhar o quadro de assinatura (ele só lê o valor ao montar)
+  const [versaoSig, setVersaoSig] = useState(0);
+  const rascunho = useMemo(() => ({ form, componentes, fotos, sigTecnicoImg }), [form, componentes, fotos, sigTecnicoImg]);
+  const { recuperado, apagar: apagarRascunho } = useRascunho(isEditing ? null : `os:${userId}`, rascunho, (r) => {
+    setForm({ ...blankForm(today), ...r.form });
+    setComponentes(r.componentes);
+    setFotos(r.fotos);
+    setSigTecnicoImg(r.sigTecnicoImg);
+    setVersaoSig((n) => n + 1);
+  });
 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
@@ -135,42 +135,6 @@ export default function OSForm({ onSaved, editingOS, onCancelEdit }: OSFormProps
     });
   };
 
-  const compressImage = (file: File): Promise<string> => {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onerror = () => reject(reader.error);
-      reader.onload = () => {
-        const img = new Image();
-        img.onerror = () => reject(new Error('Não foi possível ler a imagem'));
-        img.onload = () => {
-          const MAX_DIM = 1280;
-          let { width, height } = img;
-          if (width > MAX_DIM || height > MAX_DIM) {
-            if (width > height) {
-              height = Math.round((height * MAX_DIM) / width);
-              width = MAX_DIM;
-            } else {
-              width = Math.round((width * MAX_DIM) / height);
-              height = MAX_DIM;
-            }
-          }
-          const canvas = document.createElement('canvas');
-          canvas.width = width;
-          canvas.height = height;
-          const ctx = canvas.getContext('2d');
-          if (!ctx) {
-            resolve(reader.result as string);
-            return;
-          }
-          ctx.drawImage(img, 0, 0, width, height);
-          resolve(canvas.toDataURL('image/jpeg', 0.7));
-        };
-        img.src = reader.result as string;
-      };
-      reader.readAsDataURL(file);
-    });
-  };
-
   const handleFiles = async (fileList: FileList | null) => {
     if (!fileList) return;
     const newFiles = Array.from(fileList).filter((f) => f.type.startsWith('image/'));
@@ -181,7 +145,7 @@ export default function OSForm({ onSaved, editingOS, onCancelEdit }: OSFormProps
     const toAdd = newFiles.slice(0, remaining);
     for (const file of toAdd) {
       try {
-        const compressed = await compressImage(file);
+        const compressed = await comprimirFoto(file);
         setFotos((prev) => (prev.length < 10 ? [...prev, compressed] : prev));
       } catch {
         setSaveMsg({ type: 'error', text: `Não foi possível processar a foto "${file.name}".` });
@@ -225,6 +189,8 @@ export default function OSForm({ onSaved, editingOS, onCancelEdit }: OSFormProps
     }
     setSaving(true);
     try {
+      const enviadas = await subirFotos(fotos);
+      setFotos(enviadas); // se o salvamento falhar, não envia de novo
       const dados = {
         tipo: form.tipo,
         cliente: form.cliente,
@@ -260,7 +226,7 @@ export default function OSForm({ onSaved, editingOS, onCancelEdit }: OSFormProps
         },
         status_final: form.status_final,
         prazo: form.prazo || null,
-        fotos,
+        fotos: enviadas,
         foto_descricao: form.foto_descricao || null,
         observacoes: form.observacoes || null,
         proxima_manutencao: form.proxima_manutencao || null,
@@ -276,6 +242,7 @@ export default function OSForm({ onSaved, editingOS, onCancelEdit }: OSFormProps
           .update(dados)
           .eq('id', editingOS.id);
         if (error) throw error;
+        apagarFotos((editingOS.fotos ?? []).filter((f) => !enviadas.includes(f)));
 
         setSaveMsg({ type: 'success', text: `OS ${editingOS.numero_os} atualizada com sucesso!` });
         setTimeout(() => onSaved(), 1500);
@@ -297,6 +264,7 @@ export default function OSForm({ onSaved, editingOS, onCancelEdit }: OSFormProps
         const insert: OrdemServicoInsert = { ...dados, numero_os: numeroOs };
         const { error } = await supabase.from('ordens_servico').insert(insert);
         if (error) throw error;
+        apagarRascunho('salvo');
 
         setSaveMsg({ type: 'success', text: `OS ${numeroOs} salva com sucesso!` });
         setTimeout(() => onSaved(), 1500);
@@ -314,19 +282,9 @@ export default function OSForm({ onSaved, editingOS, onCancelEdit }: OSFormProps
 
   const clearForm = () => {
     if (!confirm('Tem certeza que deseja limpar todos os campos?')) return;
-    setForm({
-      tipo: 'Corretiva', cliente: 'V.POWER', contrato: '', regiao: '', gerador: '',
-      horimetro: '', modelo: '', tecnico: 'Matheus Firmes Reis',
-      data_abertura: today, data_conclusao: '', hora_inicio: '', hora_conclusao: '',
-      responsavel: 'Próprio (LIA)', defeito: '', prioridade: 'Média',
-      outro_componente: '', causa_raiz: '', diagnostico: '', intervencoes: '',
-      servico: '', va: '', vb: '', vc: '', ca: '', cb: '', cc: '', freq: '', fp: '',
-      p1d: '', p1c: '', p1q: '', p2d: '', p2c: '', p2q: '', p3d: '', p3c: '', p3q: '',
-      pecas_extra: '', status_final: '', prazo: '', foto_descricao: '',
-      observacoes: '', proxima_manutencao: '', sig_tecnico: 'Matheus Firmes Reis',
-      sig_cargo: 'Técnico de Manutenção',
-      sig_data: today,
-    });
+    apagarRascunho('limpo');
+    setForm(blankForm(today));
+    setVersaoSig((n) => n + 1);
     setComponentes([]);
     setFotos([]);
     setSigTecnicoImg(null);
@@ -345,6 +303,13 @@ export default function OSForm({ onSaved, editingOS, onCancelEdit }: OSFormProps
       {isEditing && (
         <div className="mb-4 p-3 rounded-lg text-[13px] bg-[#E8F0FA] text-[#1A4A7A] border border-[#B8D0E8]">
           Editando OS <strong>{editingOS!.numero_os}</strong> já salva. As alterações vão substituir os dados atuais.
+        </div>
+      )}
+
+      {recuperado && (
+        <div className="mb-4 p-3 rounded-lg text-[13px] bg-[#FBF6E9] text-[#8a5c00] border border-[#C8A84B] flex items-center justify-between gap-3 print:hidden">
+          <span>Rascunho recuperado. Continue de onde parou.</span>
+          <button type="button" onClick={clearForm} className="font-medium underline flex-shrink-0">Descartar</button>
         </div>
       )}
 
@@ -589,20 +554,7 @@ export default function OSForm({ onSaved, editingOS, onCancelEdit }: OSFormProps
             />
           </div>
           {fotos.length > 0 && (
-            <div className="flex flex-wrap gap-2 mt-2.5">
-              {fotos.map((foto, i) => (
-                <div key={i} className="relative group">
-                  <img src={foto} alt={`Foto ${i + 1}`} className="w-20 h-20 object-cover rounded-lg border border-[#D8E4F0]" />
-                  <button
-                    type="button"
-                    onClick={() => removeFoto(i)}
-                    className="absolute -top-1.5 -right-1.5 bg-red-500 text-white rounded-full p-0.5 hover:bg-red-600 transition-colors"
-                  >
-                    <X size={12} />
-                  </button>
-                </div>
-              ))}
-            </div>
+            <div className="mt-2.5"><Galeria fotos={fotos} onRemove={removeFoto} /></div>
           )}
         </div>
         <div className="mt-2.5">
@@ -641,7 +593,7 @@ export default function OSForm({ onSaved, editingOS, onCancelEdit }: OSFormProps
         </div>
         <div className="flex justify-center mt-4">
           <div className="flex flex-col items-center gap-1">
-            <SignaturePad label="Assinatura do Técnico" onChange={setSigTecnicoImg} value={sigTecnicoImg} />
+            <SignaturePad key={versaoSig} label="Assinatura do Técnico" onChange={setSigTecnicoImg} value={sigTecnicoImg} />
             {errors.sig_tecnico_img && <span className="text-[11px] text-red-500">{errors.sig_tecnico_img}</span>}
           </div>
         </div>
