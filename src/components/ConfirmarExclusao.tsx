@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Trash2, X } from 'lucide-react';
+import { apagarFotos } from '@/lib/fotos';
 import { supabase, type Perfil, type TabelaRegistro } from '@/lib/supabase';
 
 interface Props {
@@ -29,6 +30,10 @@ export default function ConfirmarExclusao({ perfil, tabela, id, descricao, onCan
     }
     setApagando(true);
     setErro(null);
+    // Guarda a lista de fotos antes, para limpar o Storage depois que o registro sair
+    const { data: reg } = tabela === 'ordens_servico'
+      ? await supabase.from('ordens_servico').select('fotos').eq('id', id).maybeSingle()
+      : await supabase.from('flash_reports').select('foto1, foto2, foto3').eq('id', id).maybeSingle();
     // A regra de quem pode apagar e a checagem da senha ficam no banco (função excluir_registro).
     const { error } = await supabase.rpc('excluir_registro', {
       p_tabela: tabela,
@@ -40,6 +45,7 @@ export default function ConfirmarExclusao({ perfil, tabela, id, descricao, onCan
       setErro(error.message);
       return;
     }
+    apagarFotos(Object.values((reg ?? {}) as Record<string, string[] | null>).flatMap((x) => x ?? []));
     onDeleted(id);
   };
 

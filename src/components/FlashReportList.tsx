@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { Eye, Trash2, ArrowLeft, Search, FileText, Pencil, Printer } from 'lucide-react';
 import { supabase, type FlashReport } from '@/lib/supabase';
 import type { Perfil } from '@/lib/supabase';
+import Galeria from './Galeria';
 import ConfirmarExclusao, { podeExcluir } from './ConfirmarExclusao';
 
 interface FlashReportListProps {
@@ -26,7 +27,7 @@ export default function FlashReportList({ onBack, onEdit, perfil }: FlashReportL
         .from('flash_reports')
         .select('id, cliente, data, tecnico, hora_inicio, hora_final, horimetro, gerador, regiao, empresa, resp_info, cons_real, cons_pot, tipo_desvio, descricao, acoes, observacoes, resp_com, cargo, foto1_label, foto2_label, foto3_label, created_at, created_by')
         .order('created_at', { ascending: false })
-        .limit(200);
+        .limit(1000);
       if (err) throw err;
       setReports((data ?? []) as FlashReport[]);
     } catch (err) {
@@ -122,11 +123,7 @@ export default function FlashReportList({ onBack, onEdit, perfil }: FlashReportL
             {grupos.map((g, gi) => (
               <div key={gi}>
                 <div className="text-[11.5px] font-medium text-[#5A6B80] mb-2">{g.titulo}</div>
-                <div className="flex flex-wrap gap-3">
-                  {g.fotos.map((f, i) => (
-                    <img key={i} src={f} alt={`${g.titulo} ${i + 1}`} className="w-24 h-24 object-cover rounded-lg border border-[#D8E4F0]" />
-                  ))}
-                </div>
+                <Galeria fotos={g.fotos} titulo={g.titulo} />
               </div>
             ))}
           </div>

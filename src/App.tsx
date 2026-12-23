@@ -5,6 +5,7 @@ import OSForm from '@/components/OSForm';
 import OSList from '@/components/OSList';
 import FlashReportForm from '@/components/FlashReportForm';
 import FlashReportList from '@/components/FlashReportList';
+import MoverFotos from '@/components/MoverFotos';
 import Login from '@/components/Login';
 import TrocarSenha from '@/components/TrocarSenha';
 import { supabase, type OrdemServico, type FlashReport, type Perfil } from '@/lib/supabase';
@@ -206,9 +207,13 @@ function App() {
 
       {/* Content */}
       <div className="pt-6">
+        {/* Só no site oficial: a versão antiga, ainda no ar durante os testes, não abre fotos do Storage */}
+        {perfil.papel === 'admin' && location.hostname === 'os-lia.netlify.app' && <MoverFotos />}
         {modulo === 'os' ? (
           view === 'form' ? (
             <OSForm
+              key={editingOS?.id ?? 'nova'}
+              userId={perfil.id}
               onSaved={handleSaved}
               editingOS={editingOS}
               onCancelEdit={() => { setEditingOS(null); setView('list'); }}
@@ -218,6 +223,8 @@ function App() {
           )
         ) : view === 'form' ? (
           <FlashReportForm
+            key={editingFlash?.id ?? 'novo'}
+            userId={perfil.id}
             onSaved={handleSaved}
             editingReport={editingFlash}
             onCancelEdit={() => { setEditingFlash(null); setView('list'); }}

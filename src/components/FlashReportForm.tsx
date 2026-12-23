@@ -1,7 +1,10 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useMemo } from 'react';
 import {
   Calendar, AlertTriangle, Camera, CheckCircle, Printer, Trash2, Save, Upload, X,
 } from 'lucide-react';
+import Galeria from './Galeria';
+import { apagarFotos, comprimirFoto, subirFotos } from '@/lib/fotos';
+import { useRascunho } from '@/lib/rascunho';
 import { supabase, type FlashReportInsert, type FlashReport } from '@/lib/supabase';
 
 const REGIOES = ['Autazes', 'Borba', 'Humaitá', 'São Gabriel da Cachoeira', 'Nova Olinda'];
@@ -9,6 +12,7 @@ const RESP_COM_PADRAO = 'Matheus Firmes Reis';
 const MAX_FOTOS_POR_SLOT = 4;
 
 interface FlashReportFormProps {
+  userId: string;
   onSaved: () => void;
   editingReport?: FlashReport | null;
   onCancelEdit?: () => void;
@@ -36,32 +40,7 @@ function formFromReport(r: FlashReport) {
   };
 }
 
-const compressImage = (file: File): Promise<string> => new Promise((resolve, reject) => {
-  const reader = new FileReader();
-  reader.onerror = () => reject(reader.error);
-  reader.onload = () => {
-    const img = new Image();
-    img.onerror = () => reject(new Error('Não foi possível ler a imagem'));
-    img.onload = () => {
-      const MAX_DIM = 1280;
-      let { width, height } = img;
-      if (width > MAX_DIM || height > MAX_DIM) {
-        if (width > height) { height = Math.round((height * MAX_DIM) / width); width = MAX_DIM; }
-        else { width = Math.round((width * MAX_DIM) / height); height = MAX_DIM; }
-      }
-      const canvas = document.createElement('canvas');
-      canvas.width = width; canvas.height = height;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) { resolve(reader.result as string); return; }
-      ctx.drawImage(img, 0, 0, width, height);
-      resolve(canvas.toDataURL('image/jpeg', 0.7));
-    };
-    img.src = reader.result as string;
-  };
-  reader.readAsDataURL(file);
-});
-
-export default function FlashReportForm({ onSaved, editingReport, onCancelEdit }: FlashReportFormProps) {
+export default function FlashReportForm({ userId, onSaved, editingReport, onCancelEdit }: FlashReportFormProps) {
   const today = new Date().toISOString().split('T')[0];
   const isEditing = !!editingReport;
 
@@ -72,6 +51,14 @@ export default function FlashReportForm({ onSaved, editingReport, onCancelEdit }
   const [respComOutro, setRespComOutro] = useState(
     !!editingReport && editingReport.resp_com !== RESP_COM_PADRAO
   );
+  const rascunho = useMemo(() => ({ form, fotos1, fotos2, fotos3, respComOutro }), [form, fotos1, fotos2, fotos3, respComOutro]);
+  const { recuperado, apagar: apagarRascunho } = useRascunho(isEditing ? null : `flash:${userId}`, rascunho, (r) => {
+    setForm({ ...blankForm(today), ...r.form });
+    setFotos1(r.fotos1);
+    setFotos2(r.fotos2);
+    setFotos3(r.fotos3);
+    setRespComOutro(r.respComOutro);
+  });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [saveMsg, setSaveMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -92,7 +79,7 @@ export default function FlashReportForm({ onSaved, editingReport, onCancelEdit }
     const toAdd = Array.from(files).filter((f) => f.type.startsWith('image/')).slice(0, remaining);
     for (const file of toAdd) {
       try {
-        const compressed = await compressImage(file);
+        const compressed = await comprimirFoto(file);
         setFotos((prev: string[]) => [...prev, compressed].slice(0, MAX_FOTOS_POR_SLOT));
       } catch {
         setSaveMsg({ type: 'error', text: `Não foi possível processar a foto "${file.name}".` });
@@ -133,6 +120,8 @@ export default function FlashReportForm({ onSaved, editingReport, onCancelEdit }
     }
     setSaving(true);
     try {
+      const [env1, env2, env3] = await Promise.all([fotos1, fotos2, fotos3].map(subirFotos));
+      setFotos1(env1); setFotos2(env2); setFotos3(env3); // se o salvamento falhar, não envia de novo
       const dados = {
         cliente: null,
         data: form.data,
@@ -155,19 +144,22 @@ export default function FlashReportForm({ onSaved, editingReport, onCancelEdit }
         foto1_label: form.foto1Label || null,
         foto2_label: form.foto2Label || null,
         foto3_label: form.foto3Label || null,
-        foto1: fotos1.length ? fotos1 : null,
-        foto2: fotos2.length ? fotos2 : null,
-        foto3: fotos3.length ? fotos3 : null,
+        foto1: env1.length ? env1 : null,
+        foto2: env2.length ? env2 : null,
+        foto3: env3.length ? env3 : null,
       };
 
       if (isEditing && editingReport) {
         const { error } = await supabase.from('flash_reports').update(dados).eq('id', editingReport.id);
         if (error) throw error;
+        const novas = [...env1, ...env2, ...env3];
+        apagarFotos([editingReport.foto1, editingReport.foto2, editingReport.foto3].flatMap((x) => x ?? []).filter((x) => !novas.includes(x)));
         setSaveMsg({ type: 'success', text: 'Flash Report atualizado com sucesso!' });
       } else {
         const insert: FlashReportInsert = dados;
         const { error } = await supabase.from('flash_reports').insert(insert);
         if (error) throw error;
+        apagarRascunho('salvo');
         setSaveMsg({ type: 'success', text: 'Flash Report salvo com sucesso!' });
       }
       setTimeout(() => onSaved(), 1200);
@@ -182,6 +174,7 @@ export default function FlashReportForm({ onSaved, editingReport, onCancelEdit }
 
   const clearForm = () => {
     if (!confirm('Tem certeza que deseja limpar todos os campos?')) return;
+    apagarRascunho('limpo');
     setForm(blankForm(today));
     setFotos1([]); setFotos2([]); setFotos3([]);
     setRespComOutro(false);
@@ -198,6 +191,13 @@ export default function FlashReportForm({ onSaved, editingReport, onCancelEdit }
       {isEditing && (
         <div className="mb-4 p-3 rounded-lg text-[13px] bg-[#E8F0FA] text-[#1A4A7A] border border-[#B8D0E8]">
           Editando Flash Report já salvo. As alterações vão substituir os dados atuais.
+        </div>
+      )}
+
+      {recuperado && (
+        <div className="mb-4 p-3 rounded-lg text-[13px] bg-[#FBF6E9] text-[#8a5c00] border border-[#C8A84B] flex items-center justify-between gap-3 print:hidden">
+          <span>Rascunho recuperado. Continue de onde parou.</span>
+          <button type="button" onClick={clearForm} className="font-medium underline flex-shrink-0">Descartar</button>
         </div>
       )}
 
@@ -345,16 +345,7 @@ function FotoSlot({ label, legenda, onLegenda, fotos, onFotos, onRemove, last }:
         <div className="p-3.5 flex flex-col gap-2">
           <input className="w-full border border-[#D8E4F0] rounded-lg px-3 py-2 text-[13px] outline-none focus:border-[#2D6FAA] bg-white" value={legenda} onChange={(e) => onLegenda(e.target.value)} placeholder="Descreva o que a foto mostra..." />
           {fotos.length > 0 && (
-            <div className="flex flex-wrap gap-2">
-              {fotos.map((foto, i) => (
-                <div key={i} className="relative w-20 h-20">
-                  <img src={foto} alt={`${label} ${i + 1}`} className="w-20 h-20 object-cover rounded-lg border border-[#C8A84B]" />
-                  <button type="button" onClick={() => onRemove(i)} className="absolute -top-1.5 -right-1.5 bg-red-500 text-white rounded-full p-0.5 hover:bg-red-600 transition-colors">
-                    <X size={12} />
-                  </button>
-                </div>
-              ))}
-            </div>
+            <Galeria fotos={fotos} titulo={label} onRemove={onRemove} />
           )}
           {fotos.length < MAX_FOTOS_POR_SLOT && (
             <div onClick={() => inputRef.current?.click()} className="border-2 border-dashed border-[#C8A84B] rounded-lg p-4 text-center cursor-pointer text-[#8a5c00] text-[13px] hover:bg-[#fff6df] transition-all">
